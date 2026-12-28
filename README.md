@@ -5,13 +5,26 @@ submission per index on Sepolia. Claims move no assets. The vault has no token,
 minting, fees, pause switch, proxy, upgrade path or settings to initialize.
 
 **Eligibility warning.** The specified proof check takes a caller-supplied
-`bytes32` leaf. OpenZeppelin accepts `leaf = MERKLE_ROOT` with an empty proof
-because there are no siblings to hash. Anyone can therefore claim **any unused
-index** during the window. The contract never derives the leaf from the caller
-or index. A proof can be copied, used at other indices or submitted ahead of
-someone else. The record establishes who submitted first. Never authorize a
-reward or infer membership solely from this record. If the campaign needs
-exclusive reservations, resolve the leaf format and caller/index binding
+`bytes32` leaf and verifies it against `MERKLE_ROOT` with OpenZeppelin
+`MerkleProof.verify`. `claim` requires at least one sibling. Without one the
+check is only `leaf == MERKLE_ROOT`, a public value, so `claim` reverts
+`InvalidProof` for an empty proof whatever the leaf. `verifyLeaf` stays the
+plain OpenZeppelin check and still returns `true` for the root with an empty
+proof. Two limits remain, because the brief gives no leaf format to enforce.
+
+- The contract never derives the leaf from the caller or index. Once a valid
+  `(leaf, proof)` is public (in the mempool, in an earlier claim or in a
+  published list), anyone can submit it first, or reuse it at any other unused
+  index. A node on a published path also verifies as a leaf with the rest of
+  that path.
+- The record therefore establishes who submitted a valid path first, not who
+  was eligible. Never authorize a reward or infer membership solely from this
+  record. If the campaign needs exclusive reservations, the leaf format and
+  caller/index binding must be resolved and built in before launch.
+
+**Tree size assumption.** The Hour 10 tree behind `MERKLE_ROOT` must have at
+least two leaves. If it has exactly one, that leaf is the root, its proof is
+empty and no claim can ever succeed. The campaign operator must confirm this
 before launch.
 
 ## Deployment
@@ -45,7 +58,8 @@ the deploying factory. No linked libraries or external services are required.
 - **Claimants** — Check `isWindowOpen()` and `isClaimed(index)`, then call
   `claim(index, leaf, proof)` without ETH. The inclusion block timestamp
   controls acceptance. Checks run in order of `NotYetUnlocked`, `DropExpired`,
-  `AlreadyClaimed`, then `InvalidProof`. Success sets a packed bitmap bit,
+  `AlreadyClaimed`, then `InvalidProof` (an empty proof or a path that does
+  not reach `MERKLE_ROOT`). Success sets a packed bitmap bit,
   saves `(msg.sender, leaf, uint64(block.timestamp))` in `claimRecord(index)`
   and emits `DropClaimed`. Unused records return all zeros.
 - **Owner** — Safeguard the fixed owner account. It cannot be transferred or
@@ -75,8 +89,14 @@ OpenZeppelin Contracts v5.4.0 (the four required Solidity files) and
 forge-std v1.9.7 (test sources) are vendored with licenses under `lib/`.
 
 Tests cover deployment across timestamps, both endpoints and their preceding
-seconds, proof failures, replay, bitmap boundaries, event data, ETH custody,
-authorization, recipient failure and owner reentry. Successful claims use
-the root with an empty path. No campaign tree or valid nonempty proof was
-supplied. Review the intended eligibility model and independently review the
-contract before relying on it for anything of value.
+seconds, proof failures (empty, tampered, truncated, extended and foreign
+paths), duplicate claims, bitmap boundaries, event data, ETH custody,
+authorization, recipient failure and owner reentry. They also assert the two
+limits above as known behaviour. No campaign tree was supplied, so no test
+holds a nonempty proof for the shipped root. Successful claims run against an
+eight-leaf sorted-pair tree. `test/utils/TreeDrop.sol` deploys the real
+contract and swaps only the 32 bytes of the root constant in its runtime code
+with `vm.etch`, so `claim` executes exactly as built. Rejections of the root
+with an empty proof run against the shipped root as well. Review the intended
+eligibility model and independently review the contract before relying on it
+for anything of value.

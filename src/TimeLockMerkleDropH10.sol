@@ -6,7 +6,8 @@ import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProo
 import {BitMaps} from "@openzeppelin/contracts/utils/structs/BitMaps.sol";
 
 /// @notice Records one claim per index during Hour 10's fixed 24-hour window.
-/// @dev The caller supplies the leaf directly. The proof does not bind the index or caller.
+/// @dev The caller supplies the leaf directly, and a claim needs at least one sibling: the public root
+/// offered as its own leaf with an empty path is refused. The proof does not bind the index or caller.
 contract TimeLockMerkleDropH10 is ReentrancyGuard {
     using BitMaps for BitMaps.BitMap;
 
@@ -70,7 +71,8 @@ contract TimeLockMerkleDropH10 is ReentrancyGuard {
         return (record.claimant, record.leaf, record.claimedAt);
     }
 
-    /// @notice Checks only the supplied hash and path. An empty path verifies the root itself.
+    /// @notice Checks only the supplied hash and path. An empty path verifies the root itself,
+    /// which is why claim() refuses an empty path.
     function verifyLeaf(bytes32 leaf, bytes32[] calldata proof) public pure returns (bool) {
         return MerkleProof.verify(proof, MERKLE_ROOT, leaf);
     }
@@ -80,7 +82,8 @@ contract TimeLockMerkleDropH10 is ReentrancyGuard {
         if (block.timestamp < UNLOCK_AT) revert NotYetUnlocked();
         if (block.timestamp >= EXPIRES_AT) revert DropExpired();
         if (isClaimed(index)) revert AlreadyClaimed();
-        if (!verifyLeaf(leaf, proof)) revert InvalidProof();
+        // Without a sibling the check is only leaf == MERKLE_ROOT, a value every account can read.
+        if (proof.length == 0 || !verifyLeaf(leaf, proof)) revert InvalidProof();
 
         // The exclusive expiry bound guarantees this fits in uint64.
         uint64 claimedAt = uint64(block.timestamp);
