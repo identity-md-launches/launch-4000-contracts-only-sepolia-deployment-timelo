@@ -1,0 +1,10 @@
+{
+  "kind": "evm_contracts",
+  "contracts": [
+    {
+      "contract": "TimeLockMerkleDropH10",
+      "constructorArgs": []
+    }
+  ],
+  "notes": "TimeLockMerkleDropH10 (TLMD10) records one claim per index on Sepolia from 2026-12-31 03:00 UTC inclusive until 2027-01-01 03:00 UTC exclusive. Claims move no assets and incur no protocol fees. Proofs do not bind the caller or index, so anyone can claim any unused index during the window. Only the fixed owner can sweep ETH at or after expiry."
+}
